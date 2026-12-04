@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using static GooglePal.Pages.SettingsManager;
 
 namespace GooglePal.Pages;
 
@@ -19,7 +20,9 @@ public class SettingsChangedEventArgs : EventArgs
     public bool IncludeKnowlegdePanels { get; }
     public bool KnowlegdePanelImages { get; }
 
-    public SettingsChangedEventArgs(string baseConfigPath, bool openInNewBrowser, int historyLength, int suggestionLength, bool showLoading, bool showOpening, bool knowlegePanels, bool knowlegeImages)
+    public AIInSearchMode AIInSearchMode { get; }
+
+    public SettingsChangedEventArgs(string baseConfigPath, bool openInNewBrowser, int historyLength, int suggestionLength, bool showLoading, bool showOpening, bool knowlegePanels, bool knowlegeImages, AIInSearchMode aiInSearchMode)
     {
         BaseConfigPath = baseConfigPath;
         OpenInNewBrowser = openInNewBrowser;
@@ -29,6 +32,7 @@ public class SettingsChangedEventArgs : EventArgs
         ShowOpening = showOpening;
         IncludeKnowlegdePanels = knowlegePanels;
         KnowlegdePanelImages = knowlegeImages;
+        AIInSearchMode = aiInSearchMode;
     }
 }
 
@@ -123,6 +127,40 @@ public class SettingsManager : JsonSettingsManager
     }
 
 
+    // show ai overviews in search
+
+    private readonly ChoiceSetSetting _AIInSearch = new(
+        key: Namespaced(nameof(AIInSearch)),
+        label: "AI in search",
+        description: "Choose when Google AI Overviews should be visible in search (does not effect suggestions or results).",
+        choices: [
+            new ChoiceSetSetting.Choice("Default",  "DEFAULT"),
+            new ChoiceSetSetting.Choice("Only generic searches",  "AUTO"),
+            new ChoiceSetSetting.Choice("Never", "NEVER"),
+        ]
+    );
+    public enum AIInSearchMode
+    {
+        DEFAULT = 0,
+        AUTO    = 1,
+        NEVER   = 2,
+    }
+
+    public AIInSearchMode AIInSearch
+    {
+        get
+        {
+            if (Enum.TryParse<AIInSearchMode>(_AIInSearch.Value, out var result))
+            {
+                return result;
+            }
+            // default
+            return AIInSearchMode.AUTO;
+        }
+    }
+
+
+
     // page suggestion amount
     private readonly ChoiceSetSetting _SuggestionLength = new(
         key: Namespaced(nameof(SuggestionLength)),
@@ -130,10 +168,10 @@ public class SettingsManager : JsonSettingsManager
         description: "Set the max number of suggestions that can appear in search (not including exact search).",
         choices: [
             new ChoiceSetSetting.Choice("All",  "50"),
-            new ChoiceSetSetting.Choice("20",  "20"),
-            new ChoiceSetSetting.Choice("10",  "10"),
-            new ChoiceSetSetting.Choice("5",   "5"),
-            new ChoiceSetSetting.Choice("3",   "3"),
+            new ChoiceSetSetting.Choice("20",   "20"),
+            new ChoiceSetSetting.Choice("10",   "10"),
+            new ChoiceSetSetting.Choice("7",    "7"),
+            new ChoiceSetSetting.Choice("5",    "5"),
             new ChoiceSetSetting.Choice("None", "0"),
         ]
     );
@@ -146,7 +184,7 @@ public class SettingsManager : JsonSettingsManager
                 return result;
             }
             // default
-            return 5;
+            return 7;
         }
     }
 
@@ -189,19 +227,21 @@ public class SettingsManager : JsonSettingsManager
         Settings.Add(_KnowledgePanelImages);
         
         Settings.Add(_HistoryLength);
-        
+
         Settings.Add(_ShowLoading);
 
         Settings.Add(_ShowOpening);
 
         Settings.Add(_OpenInNewBrowser);
 
+        Settings.Add(_AIInSearch);
+
 
         LoadSettings();
 
         Settings.SettingsChanged += (s, a) =>
         {
-            OnSettingsSaved?.Invoke(this, new(SETTINGS_CONFIG_DIRECTORY, OpenInNewBrowser, HistoryLength, SuggestionLength, ShowLoading, ShowOpening, IncludeKnowledgePanels, KnowledgePanelImages));
+            OnSettingsSaved?.Invoke(this, new(SETTINGS_CONFIG_DIRECTORY, OpenInNewBrowser, HistoryLength, SuggestionLength, ShowLoading, ShowOpening, IncludeKnowledgePanels, KnowledgePanelImages, AIInSearch));
             
             SaveSettings();
         };
@@ -218,6 +258,6 @@ public class SettingsManager : JsonSettingsManager
     // send history update (used in initialisation)
     public void SendSavedUpdateEvent()
     {
-        OnSettingsSaved?.Invoke(this, new(SETTINGS_CONFIG_DIRECTORY, OpenInNewBrowser, HistoryLength, SuggestionLength, ShowLoading, ShowOpening, IncludeKnowledgePanels, KnowledgePanelImages));
+        OnSettingsSaved?.Invoke(this, new(SETTINGS_CONFIG_DIRECTORY, OpenInNewBrowser, HistoryLength, SuggestionLength, ShowLoading, ShowOpening, IncludeKnowledgePanels, KnowledgePanelImages, AIInSearch));
     }
 }

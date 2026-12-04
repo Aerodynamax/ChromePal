@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using System.Web;
 using Windows.System;
 using static GooglePal.Google;
+using static GooglePal.Pages.SettingsManager;
 
 namespace GooglePal;
 
@@ -17,7 +18,7 @@ namespace GooglePal;
 internal sealed partial class GooglePalPage : DynamicListPage
 {
     // suggestions
-    public int MaxPageItems = 6;
+    public int MaxPageItems = 7;
 
     public SuggestionList Suggestions;
 
@@ -31,11 +32,12 @@ internal sealed partial class GooglePalPage : DynamicListPage
     // history
     public static int LevenshteinMaxDistance = 3;
 
-    public int historyLength = 5;
+    public int historyLength = 7;
 
     // opening chrome indicator
     public bool ShowOpeningPage = true;
 
+    private AIInSearchMode AIInSearchMode = AIInSearchMode.AUTO;
 
     // update UI when search bar changes
     public async override void UpdateSearchText(string oldSearch, string newSearch)
@@ -80,8 +82,10 @@ internal sealed partial class GooglePalPage : DynamicListPage
     {
         string url = searchItem.IsURL ? searchItem.Query : $"https://www.google.com/search?q={HttpUtility.UrlEncode(searchItem.Query)}";
 
-        // TEMP: i want og definitions :) - must make toggleable in settings
-        if (searchItem.Type == SuggestionType.Definition)
+        // AI in search
+        if (AIInSearchMode == AIInSearchMode.NEVER)
+            url += "&tbs=1";
+        else if (AIInSearchMode == AIInSearchMode.AUTO && searchItem.Type >= SuggestionType.KnowledgePanel)
             url += "&tbs=1";
 
         List<CommandContextItem> otherCommands = [];
@@ -309,6 +313,8 @@ internal sealed partial class GooglePalPage : DynamicListPage
         OpenInNewWindow = eventArgs.OpenInNewBrowser;
         ShowLoading = eventArgs.ShowLoading;
         ShowOpeningPage = eventArgs.ShowOpening;
+
+        AIInSearchMode = eventArgs.AIInSearchMode;
 
         // update Chrome properties
         chrome.OnSettingsChanged(sender, eventArgs);

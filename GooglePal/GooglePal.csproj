@@ -16,7 +16,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Remove="Assets\ChromeDefaultPFP.png" />
-    <Content Remove="Assets\ChromePFPMask.png" />
   </ItemGroup>
 
   <ItemGroup>
@@ -54,9 +53,6 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets\ChromeDefaultPFP.png" />
-    <EmbeddedResource Include="Assets\ChromePFPMask.png">
-      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
-    </EmbeddedResource>
   </ItemGroup>
 
   <!--

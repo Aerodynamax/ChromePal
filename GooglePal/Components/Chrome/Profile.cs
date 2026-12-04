@@ -4,11 +4,10 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Text.Json;
-using Windows.Devices.Printers;
 
 namespace GooglePal
 {
@@ -48,42 +47,50 @@ namespace GooglePal
             public required bool    signin_with_credential_provider;
             public required bool    user_accepted_account_management;
             public required string  user_name;
+
+            public string profile_folder_name = default!;
         }
 
         public class Profile
         {
-            public required string Name { get; set; }
-            public required string Folder { get; set; }
-            public required string ProfilePicturePath { get; set; }
-            public required string TaskbarIconPath { get; set; }
+            public string Name { get; private set; }
+            public string Folder { get; private set; }
+            public string ProfilePicturePath { get; private set; }
+            public string TaskbarIconPath { get; private set; }
+
+            public string PROFILE_ROOT { get; private set; } = default!;
+
+            public Profile(string name, string folder, string profilePicturePath, string taskbarIconPath)
+            {
+                Name = name;
+                Folder = folder;
+                ProfilePicturePath = profilePicturePath;
+                TaskbarIconPath = taskbarIconPath;
+
+                PROFILE_ROOT = Path.Combine(CHROME_USER_DATA_FOLDER, folder);
+            }
+
+
 
             //region constructor chain
 
-            public static Profile ParseChromeProfile(ChromeProfile profile, string profileFolder)
+            public static Profile ParseChromeProfile(ChromeProfile profile)
             {
-                string profileRoot = Path.Combine(CHROME_USER_DATA_FOLDER, profileFolder);
-
-                string iconPath = Path.Combine(profileRoot, profile.gaia_picture_file_name);
+                string profileRoot = Path.Combine(CHROME_USER_DATA_FOLDER, profile.profile_folder_name);
 
 
-                // default pfp finding and getting
-                if (string.IsNullOrEmpty(profile.gaia_picture_file_name))
-                {
-                    string? path = SaveDefaultProfileIcon(profile);
-                    if (path != null)
-                        iconPath = path;
-                }
+                // create circular pfp
+                string iconPath = PFPIcon.CreateAndSaveProfileIcon(profile) ?? Path.Combine(profileRoot, profile.gaia_picture_file_name);
 
-                // TODO: circularize the pfp
 
                 string taskbarIconPath = Path.Combine(profileRoot, "Google Profile.ico");
 
-                return new() {
-                    Name                = profile.name,
-                    Folder              = profileFolder,
-                    ProfilePicturePath  = iconPath,
-                    TaskbarIconPath     = taskbarIconPath
-                };
+                return new(
+                    name: profile.name,
+                    folder: profile.profile_folder_name,
+                    profilePicturePath: iconPath,
+                    taskbarIconPath: taskbarIconPath
+                );
             }
 
 
@@ -98,60 +105,14 @@ namespace GooglePal
                 ChromeProfile? rawProfile = JsonConvert.DeserializeObject<ChromeProfile>(json, JSON_SETTINGS);
 
                 if (rawProfile != null)
-                    return ParseChromeProfile(rawProfile, directoryName);
+                {
+                    rawProfile.profile_folder_name = directoryName;
+                    return ParseChromeProfile(rawProfile);
+                }
                 return null;
             }
 
             //endregion constructor chain
-
-            public static string? SaveDefaultProfileIcon(ChromeProfile profile)
-            {
-                string path = Path.Combine(SettingsManager.SETTINGS_CONFIG_DIRECTORY, "ProfileImgs", profile.name + ".png");
-                string folder = Path.Combine(SettingsManager.SETTINGS_CONFIG_DIRECTORY, "ProfileImgs");
-
-                Image? defaultPFP = PFPIcon.CHROME_DEFAULT_PFP;
-
-                if (defaultPFP == null)
-                    return null;
-
-                Image pfpImg = CreateTintedProfileIcon(defaultPFP, Color.FromArgb(profile.default_avatar_fill_color));
-                //pfpImg = PFPIcon.Circularize(pfpImg);
-
-                if (!Path.Exists(folder))
-                    Directory.CreateDirectory(folder);
-
-                try
-                {
-                    Debug.WriteLine("Saved PFP to: " + path);
-                    pfpImg.Save(path);
-                    return path;
-                }
-                catch (Exception e)
-                {
-                    Debug.WriteLine("ERROR WHILE SAVING ICON: " + e);
-                    return null;
-                }
-            }
-
-            public static Bitmap CreateTintedProfileIcon(Image baseSilhouette, Color tintColor, int size = 64)
-            {
-                Bitmap canvas = new Bitmap(size, size);
-                using (Graphics g = Graphics.FromImage(canvas))
-                {
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-
-                    // draw colored circular background
-                    using (Brush brush = new SolidBrush(tintColor))
-                    {
-                        g.Clear(tintColor);
-                        g.FillEllipse(brush, 0, 0, size, size);
-                    }
-
-                    // overlay the base profile silhouette
-                    g.DrawImage(baseSilhouette, new Rectangle(0, 0, size, size));
-                }
-                return canvas;
-            }
 
 
             // override equality check for things like FirstOrDefault
@@ -180,7 +141,7 @@ namespace GooglePal
 
                 if (stream == null) return null;
 
-                return Bitmap.FromStream(stream);
+                return Image.FromStream(stream);
             }
 
             //// https://stackoverflow.com/a/15449620
@@ -193,33 +154,89 @@ namespace GooglePal
 
             //}
 
-
-            public static Image Circularize(Image image)
+            public static string? CreateAndSaveProfileIcon(ChromeProfile profile)
             {
-                //TODO: make it work
-                SizeF size = image.PhysicalDimension;
-
-                Graphics imgGraphic = Graphics.FromImage(image);
-
-                // https://stackoverflow.com/a/28517165
-                GraphicsPath clippingRegion = new GraphicsPath();
-
-                clippingRegion.AddEllipse(
-                    image.Width / 2,
-                    image.Height / 2,
-                    image.Width,
-                    image.Height
-                );
-
-                Region clipRegion = new Region(clippingRegion);
-
-                // actually do the clipping
-                imgGraphic.ExcludeClip(clipRegion);
-                imgGraphic.Clear(Color.Transparent);
-                imgGraphic.ResetClip();
-
-                return new Bitmap(image.Width, image.Height, imgGraphic);
                 
+
+                Image? pfpImg = null;
+
+                // if pfp image is available
+                if (!string.IsNullOrEmpty(profile.gaia_picture_file_name))
+                {
+                    pfpImg = Image.FromFile(Path.Combine(CHROME_USER_DATA_FOLDER, profile.profile_folder_name, profile.gaia_picture_file_name));
+                }
+                else if (CHROME_DEFAULT_PFP != null)
+                {
+                    pfpImg = CreateTintedProfileIcon(CHROME_DEFAULT_PFP, Color.FromArgb(profile.default_avatar_fill_color));
+                }
+
+                // fail if backup doesn't exist
+                if (pfpImg is null)
+                    return null;
+                
+                pfpImg = Circularize(pfpImg);
+
+                // save & return path
+                return saveProfileIcon(pfpImg, profile.name + ".png");
+            }
+
+            private static string? saveProfileIcon(Image pfpImg, string filename)
+            {
+                string path = Path.Combine(SettingsManager.SETTINGS_CONFIG_DIRECTORY, "ProfileImgs", filename);
+                string folder = Path.Combine(SettingsManager.SETTINGS_CONFIG_DIRECTORY, "ProfileImgs");
+
+                if (!Path.Exists(folder))
+                    Directory.CreateDirectory(folder);
+
+                try
+                {
+                    Debug.WriteLine("Saved PFP to: " + path);
+                    pfpImg.Save(path);
+                    return path;
+                }
+                catch (Exception e)
+                {
+                    Debug.WriteLine("ERROR WHILE SAVING ICON: " + e);
+                    return null;
+                }
+            }
+
+            public static Image CreateTintedProfileIcon(Image baseSilhouette, Color tintColor, int size = 64)
+            {
+                Image canvas = new Bitmap(size, size);
+                using (Graphics g = Graphics.FromImage(canvas))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+
+                    // draw colored circular background
+                    using (Brush brush = new SolidBrush(tintColor))
+                    {
+                        g.Clear(tintColor);
+                        g.FillEllipse(brush, 0, 0, size, size);
+                    }
+
+                    // overlay the base profile silhouette
+                    g.DrawImage(baseSilhouette, new Rectangle(0, 0, size, size));
+                }
+                return canvas;
+            }
+
+
+            // https://stackoverflow.com/a/26760608
+            public static Image Circularize(Image srcImage)
+            {
+                Image dstImage = new Bitmap(srcImage.Width, srcImage.Height, PixelFormat.Format32bppArgb);
+                Graphics g = Graphics.FromImage(dstImage);
+                using (Brush br = new SolidBrush(Color.Transparent))
+                {
+                    g.FillRectangle(br, 0, 0, dstImage.Width, dstImage.Height);
+                }
+                GraphicsPath path = new GraphicsPath();
+                path.AddEllipse(0, 0, dstImage.Width, dstImage.Height);
+                g.SetClip(path);
+                g.DrawImage(srcImage, 0, 0);
+
+                return dstImage;
             }
         }
     }

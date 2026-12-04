@@ -74,7 +74,11 @@ namespace GooglePal.Components
                     if (Items[item.Index] == null)
                         Items[item.Index] = item.Item;
 
-                    else if (!CompareListItem(index: item.Index, newItem: item.Item))
+                    //else if (Items[item.Index] == item.Item)
+                    //    continue;
+
+                    //else if (!CompareListItem(index: item.Index, newItem: item.Item))
+                    else if (Items[item.Index] != item.Item)
                         UpdateListItemSilent(index: item.Index, newItem: item.Item);
                 }
             }
